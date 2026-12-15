@@ -30,7 +30,7 @@ class ArtifactsKernel extends TestKernel
             'browsers' => [
                 'default' => [
                     'screenshot_dir' => '%env(PLAYWRIGHT_ARTIFACTS_DIR)%/screenshots',
-                    'videos_dir' => '%env(PLAYWRIGHT_ARTIFACTS_DIR)%/videos',
+                    'record_video' => ['dir' => '%env(PLAYWRIGHT_ARTIFACTS_DIR)%/videos'],
                     'tracing' => [
                         'enabled' => true,
                         'dir' => '%env(PLAYWRIGHT_ARTIFACTS_DIR)%/traces',

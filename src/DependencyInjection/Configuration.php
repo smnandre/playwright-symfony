@@ -14,8 +14,10 @@ declare(strict_types=1);
 
 namespace Playwright\Symfony\DependencyInjection;
 
+use Symfony\Component\Config\Definition\Builder\ArrayNodeDefinition;
 use Symfony\Component\Config\Definition\Builder\TreeBuilder;
 use Symfony\Component\Config\Definition\ConfigurationInterface;
+use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 
 /**
  * Configuration for the PlaywrightSymfonyBundle.
@@ -63,58 +65,18 @@ final class Configuration implements ConfigurationInterface
                     ->defaultFalse()
                     ->info('Enable verbose Playwright logging without requiring environment variables')
                 ->end()
-                ->arrayNode('browsers')
-                    ->info('Named Playwright browsers with per-browser configuration')
-                    ->useAttributeAsKey('name')
-                    ->arrayPrototype()
-                        ->children()
-                            ->enumNode('type')->values(['chromium', 'firefox', 'webkit'])->defaultValue('chromium')->info('Browser engine type')->end()
-                            ->booleanNode('headless')->defaultTrue()->end()
-                            ->integerNode('timeout_ms')->defaultValue(30000)->min(0)->info('Timeout in milliseconds for Playwright operations')->end()
-                            ->integerNode('slowmo_ms')->defaultValue(0)->min(0)->info('Slow down every operation by the given milliseconds')->end()
-                            ->arrayNode('args')->scalarPrototype()->end()->defaultValue([])->info('Browser launch arguments')->end()
-                            ->arrayNode('env')->useAttributeAsKey('name')->scalarPrototype()->end()->defaultValue([])->info('Environment variables for the Playwright Node.js server process')->end()
-                            ->scalarNode('node_path')->defaultNull()->info('Override global node_path for this browser')->end()
-                            ->scalarNode('min_node_version')->defaultValue('20.0.0')->info('Minimum Node.js version required to launch the server')->end()
-                            ->scalarNode('channel')->defaultNull()->info('Browser distribution channel, e.g. chrome-beta or msedge')->end()
-                            ->scalarNode('screenshot_dir')->defaultNull()->info('Default directory where page screenshots are saved')->end()
-                            ->scalarNode('downloads_dir')->defaultNull()->info('Directory where downloads are stored')->end()
-                            ->scalarNode('videos_dir')->defaultNull()->info('Directory where context videos are recorded')->end()
-                            ->arrayNode('tracing')
-                                ->info('Record a Playwright trace for contexts created from this configuration')
-                                ->children()
-                                    ->booleanNode('enabled')->defaultFalse()->end()
-                                    ->scalarNode('dir')->defaultNull()->end()
-                                    ->booleanNode('screenshots')->defaultFalse()->end()
-                                    ->booleanNode('snapshots')->defaultFalse()->end()
-                                ->end()
-                            ->end()
-                            ->arrayNode('proxy')
-                                ->info('Proxy applied to the browser')
-                                ->children()
-                                    ->scalarNode('server')->isRequired()->cannotBeEmpty()->info('Proxy server, e.g. http://host:port')->end()
-                                    ->scalarNode('username')->defaultNull()->end()
-                                    ->scalarNode('password')->defaultNull()->end()
-                                    ->scalarNode('bypass')->defaultNull()->info('Comma-separated hosts to bypass')->end()
-                                ->end()
-                            ->end()
-                            ->scalarNode('ws_endpoint')
-                                ->defaultNull()
-                                ->info('WebSocket endpoint for a remote browser connection')
-                            ->end()
-                        ->end()
-                    ->end()
-                    ->defaultValue([
-                        'default' => [
-                            'type' => 'chromium',
-                            'headless' => true,
-                            'timeout_ms' => 30000,
-                            'slowmo_ms' => 0,
-                            'args' => [],
-                            'env' => [],
-                        ],
-                    ])
-                ->end()
+            ->end();
+
+        $children = $treeBuilder->getRootNode()->children();
+        self::browserOptions($children->arrayNode('defaults')->info('Options inherited by every browser'));
+        $browsers = $children->arrayNode('browsers')
+            ->info('Named Playwright browsers with per-browser configuration')
+            ->useAttributeAsKey('name')
+            ->addDefaultChildrenIfNoneSet('default');
+        self::browserOptions($browsers->arrayPrototype());
+
+        $treeBuilder->getRootNode()
+            ->children()
                 ->arrayNode('assets')
                     ->addDefaultsIfNotSet()
                     ->info('Asset handling configuration used by the in-process dev server bridge')
@@ -144,6 +106,91 @@ final class Configuration implements ConfigurationInterface
             ->end();
 
         return $treeBuilder;
+    }
+
+    private static function browserOptions(ArrayNodeDefinition $node): void
+    {
+        $node
+            ->beforeNormalization()
+                ->ifTrue(static fn (mixed $browser): bool => is_array($browser) && array_key_exists('videos_dir', $browser))
+                ->then(static function (array $browser): array {
+                    if (array_key_exists('record_video', $browser)) {
+                        throw new InvalidConfigurationException('Use record_video.dir instead of setting both videos_dir and record_video.');
+                    }
+                    $browser['record_video'] = null === $browser['videos_dir'] ? false : ['dir' => $browser['videos_dir']];
+
+                    return $browser;
+                })
+            ->end()
+            // Symfony skips scalar validation for env placeholders. Remove the alias after its deprecation fires.
+            ->validate()
+                ->always(static fn (array $browser): array => array_diff_key($browser, ['videos_dir' => true]))
+            ->end()
+            ->children()
+                ->enumNode('type')->values(['chromium', 'firefox', 'webkit'])->defaultValue('chromium')->info('Browser engine type')->end()
+                ->booleanNode('headless')->defaultTrue()->end()
+                ->integerNode('timeout_ms')->defaultValue(30000)->min(0)->info('Timeout in milliseconds for Playwright operations')->end()
+                ->integerNode('slowmo_ms')->defaultValue(0)->min(0)->info('Slow down every operation by the given milliseconds')->end()
+                ->arrayNode('args')->scalarPrototype()->end()->defaultValue([])->info('Browser launch arguments')->end()
+                ->arrayNode('env')->useAttributeAsKey('name')->scalarPrototype()->end()->defaultValue([])->info('Environment variables for the Playwright Node.js server process')->end()
+                ->scalarNode('node_path')->defaultNull()->info('Override global node_path for this browser')->end()
+                ->scalarNode('min_node_version')->defaultValue('20.0.0')->info('Minimum Node.js version required to launch the server')->end()
+                ->scalarNode('channel')->defaultNull()->info('Browser distribution channel, e.g. chrome-beta or msedge')->end()
+                ->scalarNode('screenshot_dir')->defaultNull()->info('Default directory where page screenshots are saved')->end()
+                ->scalarNode('downloads_dir')->defaultNull()->info('Directory where downloads are stored')->end()
+                ->scalarNode('locale')->cannotBeEmpty()->example('fr-FR')->end()
+                ->scalarNode('timezone_id')->cannotBeEmpty()->example('Europe/Paris')->end()
+                ->arrayNode('viewport')
+                    ->children()
+                        ->integerNode('width')->min(1)->isRequired()->end()
+                        ->integerNode('height')->min(1)->isRequired()->end()
+                    ->end()
+                ->end()
+                ->arrayNode('extra_http_headers')
+                    ->normalizeKeys(false)
+                    ->useAttributeAsKey('name')
+                    ->scalarPrototype()->end()
+                    ->example(['X-Test' => 'browser'])
+                ->end()
+                ->scalarNode('videos_dir')
+                    ->setDeprecated('playwright-php/playwright-symfony', '0.13', 'Use "record_video.dir" instead of "videos_dir".')
+                ->end()
+                ->arrayNode('record_video')
+                    ->canBeUnset()
+                    ->treatNullLike(false)
+                    ->children()
+                        ->scalarNode('dir')->isRequired()->cannotBeEmpty()->end()
+                        ->arrayNode('size')
+                            ->children()
+                                ->integerNode('width')->min(1)->isRequired()->end()
+                                ->integerNode('height')->min(1)->isRequired()->end()
+                            ->end()
+                        ->end()
+                    ->end()
+                ->end()
+                ->arrayNode('tracing')
+                    ->info('Record a Playwright trace for contexts created from this configuration')
+                    ->children()
+                        ->booleanNode('enabled')->defaultFalse()->end()
+                        ->scalarNode('dir')->defaultNull()->end()
+                        ->booleanNode('screenshots')->defaultFalse()->end()
+                        ->booleanNode('snapshots')->defaultFalse()->end()
+                    ->end()
+                ->end()
+                ->arrayNode('proxy')
+                    ->info('Proxy applied to the browser')
+                    ->children()
+                        ->scalarNode('server')->isRequired()->cannotBeEmpty()->info('Proxy server, e.g. http://host:port')->end()
+                        ->scalarNode('username')->defaultNull()->end()
+                        ->scalarNode('password')->defaultNull()->end()
+                        ->scalarNode('bypass')->defaultNull()->info('Comma-separated hosts to bypass')->end()
+                    ->end()
+                ->end()
+                ->scalarNode('ws_endpoint')
+                    ->defaultNull()
+                    ->info('WebSocket endpoint for a remote browser connection')
+                ->end()
+            ->end();
     }
 
     /**

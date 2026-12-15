@@ -193,6 +193,15 @@ class BrowserRegistryTest extends TestCase
         $this->assertTrue($browser->equals(new BrowserRegistry(launchOptions: ['wsEndpoint' => 'ws://library:3000'])));
     }
 
+    public function testContextDefaultsParticipateInBrowserReuse(): void
+    {
+        $config = new PlaywrightConfig(contextOptions: ['locale' => 'fr-FR']);
+        $registry = BrowserRegistry::fromConfig($config);
+
+        self::assertTrue($registry->equals(BrowserRegistry::fromConfig($config)));
+        self::assertFalse($registry->equals(BrowserRegistry::fromConfig(new PlaywrightConfig())));
+    }
+
     public function testFromConfigUsesTheConfiguration(): void
     {
         $config = new PlaywrightConfig(browser: BrowserType::FIREFOX, headless: false, args: ['--foo'], wsEndpoint: 'ws://config:3000');

@@ -282,6 +282,80 @@ class PlaywrightExtensionTest extends TestCase
         $this->assertSame('/custom/node', $container->getDefinition('playwright.browser.custom.config')->getArgument('$nodePath'));
     }
 
+    public function testDefaultsApplyWithoutDeclaringOrSelectingATestBrowser(): void
+    {
+        $this->extension->load([['defaults' => ['type' => 'webkit', 'locale' => 'fr-FR']]], $this->container);
+
+        $config = $this->container->getDefinition('playwright.browser.default.config');
+        self::assertSame(BrowserType::WEBKIT, $config->getArgument('$browser'));
+        self::assertSame(['locale' => 'fr-FR'], $config->getArgument('$contextOptions'));
+        self::assertFalse($this->container->has('playwright.test_browser_config'));
+    }
+
+    public function testLateDefaultsFillMissingOptionsWithoutMergingIntoBrowserOverrides(): void
+    {
+        $this->extension->load([
+            [
+                'node_path' => '/global/node',
+                'default_browser' => 'shared',
+                'test_browser' => 'custom',
+                'browsers' => ['custom' => [
+                    'node_path' => '/custom/node',
+                    'headless' => true,
+                    'args' => [],
+                    'extra_http_headers' => ['X-Test' => 'custom'],
+                ]],
+            ],
+            ['defaults' => [
+                'node_path' => '/shared/node',
+                'headless' => false,
+                'args' => ['--mute-audio'],
+                'locale' => 'fr-FR',
+                'extra_http_headers' => ['X-Shared' => 'shared'],
+            ]],
+        ], $this->container);
+
+        $custom = $this->container->findDefinition('playwright.test_browser_config');
+        self::assertSame('/custom/node', $custom->getArgument('$nodePath'));
+        self::assertTrue($custom->getArgument('$headless'));
+        self::assertSame([], $custom->getArgument('$args'));
+        self::assertSame(['locale' => 'fr-FR', 'extraHTTPHeaders' => ['X-Test' => 'custom']], $custom->getArgument('$contextOptions'));
+
+        $shared = $this->container->getDefinition('playwright.browser.shared.config');
+        self::assertSame('/shared/node', $shared->getArgument('$nodePath'));
+        self::assertFalse($shared->getArgument('$headless'));
+        self::assertSame(['--mute-audio'], $shared->getArgument('$args'));
+        self::assertSame(['locale' => 'fr-FR', 'extraHTTPHeaders' => ['X-Shared' => 'shared']], $shared->getArgument('$contextOptions'));
+    }
+
+    public function testDisablingInheritedRecordingClearsBothVideoOptions(): void
+    {
+        $this->extension->load([[
+            'defaults' => ['record_video' => ['dir' => '/videos', 'size' => ['width' => 640, 'height' => 360]]],
+            'browsers' => [
+                'off' => ['record_video' => false],
+                'disabled' => ['record_video' => null],
+                'default' => [],
+                'custom' => ['record_video' => ['dir' => '/custom']],
+            ],
+        ]], $this->container);
+
+        foreach (['off', 'disabled'] as $name) {
+            $config = $this->container->getDefinition('playwright.browser.'.$name.'.config');
+            self::assertNull($config->getArgument('$videosDir'));
+            self::assertSame([], $config->getArgument('$contextOptions'));
+        }
+        self::assertSame('/videos', $this->container->getDefinition('playwright.browser.default.config')->getArgument('$videosDir'));
+        self::assertSame(['recordVideo' => ['dir' => '/custom']], $this->container->getDefinition('playwright.browser.custom.config')->getArgument('$contextOptions'));
+    }
+
+    public function testSettingOnlyLocaleDoesNotAddEmptyHeaders(): void
+    {
+        $this->extension->load([['browsers' => ['default' => ['locale' => 'fr-FR']]]], $this->container);
+        $config = $this->container->getDefinition('playwright.browser.default.config');
+        self::assertSame(['locale' => 'fr-FR'], $config->getArgument('$contextOptions'));
+    }
+
     public function testMapsWiredOptionsToConstructorArguments(): void
     {
         $container = new ContainerBuilder();
@@ -294,7 +368,9 @@ class PlaywrightExtensionTest extends TestCase
                         'ws_endpoint' => 'ws://remote-browser:3000',
                         'min_node_version' => '22.0.0',
                         'downloads_dir' => '/tmp/dl',
-                        'videos_dir' => '/tmp/vid',
+                        'record_video' => ['dir' => '/tmp/vid', 'size' => ['width' => 640, 'height' => 360]],
+                        'timezone_id' => 'Europe/Paris',
+                        'extra_http_headers' => ['X-Test' => 'browser'],
                         'tracing' => ['enabled' => true, 'dir' => '/tmp/tr', 'screenshots' => true, 'snapshots' => false],
                         'proxy' => ['server' => 'http://proxy.local:8080', 'username' => 'u', 'password' => null, 'bypass' => null],
                     ],
@@ -308,6 +384,11 @@ class PlaywrightExtensionTest extends TestCase
         $this->assertSame('22.0.0', $def->getArgument('$minNodeVersion'));
         $this->assertSame('/tmp/dl', $def->getArgument('$downloadsDir'));
         $this->assertSame('/tmp/vid', $def->getArgument('$videosDir'));
+        $this->assertSame([
+            'timezoneId' => 'Europe/Paris',
+            'extraHTTPHeaders' => ['X-Test' => 'browser'],
+            'recordVideo' => ['dir' => '/tmp/vid', 'size' => ['width' => 640, 'height' => 360]],
+        ], $def->getArgument('$contextOptions'));
         $this->assertTrue($def->getArgument('$tracingEnabled'));
         $this->assertSame('/tmp/tr', $def->getArgument('$traceDir'));
         $this->assertTrue($def->getArgument('$traceScreenshots'));

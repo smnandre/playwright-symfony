@@ -17,6 +17,7 @@ namespace Playwright\Symfony\Tests\DependencyInjection;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Playwright\Symfony\DependencyInjection\Configuration;
+use Symfony\Component\Config\Definition\BaseNode;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\Config\Definition\Processor;
 
@@ -30,6 +31,100 @@ final class ConfigurationTest extends TestCase
     {
         $this->configuration = new Configuration();
         $this->processor = new Processor();
+    }
+
+    public function testBrowserOverridesPreserveOtherOptionsAndHeaderNames(): void
+    {
+        $config = $this->processor->processConfiguration($this->configuration, [
+            ['browsers' => ['default' => [
+                'viewport' => ['width' => 1280, 'height' => 640],
+                'extra_http_headers' => ['X-Test' => 'browser'],
+            ]]],
+            ['browsers' => ['default' => ['viewport' => ['height' => 700]]]],
+        ]);
+
+        $browser = $config['browsers']['default'];
+        self::assertSame(['width' => 1280, 'height' => 700], $browser['viewport']);
+        self::assertSame(['X-Test' => 'browser'], $browser['extra_http_headers']);
+    }
+
+    public function testOnlySymfonyBrowserKeysAreAccepted(): void
+    {
+        foreach (['timezoneId', 'extraHTTPHeaders', 'recordVideo', 'video_size', 'context', 'loclae'] as $name) {
+            try {
+                $this->processor->processConfiguration($this->configuration, [
+                    ['browsers' => ['default' => [$name => 'invalid']]],
+                ]);
+                self::fail('Unexpected browser key accepted: '.$name);
+            } catch (InvalidConfigurationException $e) {
+                self::assertStringContainsString('playwright.browsers.default', $e->getMessage());
+            }
+        }
+    }
+
+    public function testDefaultsValidateTheViewportEvenWhenEveryBrowserOverridesIt(): void
+    {
+        $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessage('height');
+        $this->processor->processConfiguration($this->configuration, [[
+            'defaults' => ['viewport' => ['width' => 1280]],
+            'browsers' => ['default' => ['viewport' => ['width' => 390, 'height' => 844]]],
+        ]]);
+    }
+
+    public function testBrowserOverridesCanDisableRecording(): void
+    {
+        foreach ([['record_video' => false], ['record_video' => null]] as $override) {
+            $config = $this->processor->processConfiguration($this->configuration, [
+                ['browsers' => ['default' => ['record_video' => ['dir' => '/videos']]]],
+                ['browsers' => ['default' => $override]],
+            ]);
+
+            self::assertArrayNotHasKey('record_video', $config['browsers']['default']);
+        }
+    }
+
+    public function testDeprecatedVideoDirectoryOverridesOnlyTheDirectory(): void
+    {
+        $size = ['width' => 640, 'height' => 360];
+        $base = ['browsers' => ['default' => ['record_video' => ['dir' => '/videos', 'size' => $size]]]];
+        $notices = [];
+        set_error_handler(static function (int $severity, string $message) use (&$notices): void {
+            $notices[] = $message;
+        }, \E_USER_DEPRECATED);
+
+        try {
+            BaseNode::setPlaceholder('env_VIDEOS_DIR', ['string' => '/videos']);
+            foreach (['/legacy', 'env_VIDEOS_DIR'] as $dir) {
+                $config = $this->processor->processConfiguration($this->configuration, [
+                    $base,
+                    ['browsers' => ['default' => ['videos_dir' => $dir]]],
+                ]);
+                self::assertSame(['dir' => $dir, 'size' => $size], $config['browsers']['default']['record_video']);
+                self::assertArrayNotHasKey('videos_dir', $config['browsers']['default']);
+            }
+            $disabled = $this->processor->processConfiguration($this->configuration, [
+                $base,
+                ['browsers' => ['default' => ['videos_dir' => null]]],
+            ]);
+        } finally {
+            restore_error_handler();
+            BaseNode::resetPlaceholders();
+        }
+
+        $message = 'Since playwright-php/playwright-symfony 0.13: Use "record_video.dir" instead of "videos_dir".';
+        self::assertSame([$message, $message, $message], $notices);
+        self::assertArrayNotHasKey('record_video', $disabled['browsers']['default']);
+        self::assertArrayNotHasKey('videos_dir', $disabled['browsers']['default']);
+    }
+
+    public function testRejectsTwoVideoSettings(): void
+    {
+        $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessage('record_video.dir');
+        $this->processor->processConfiguration($this->configuration, [
+            ['browsers' => ['default' => ['videos_dir' => '/old', 'record_video' => ['dir' => '/new']]]],
+        ]);
     }
 
     public function testDefaultConfiguration(): void
@@ -195,7 +290,7 @@ final class ConfigurationTest extends TestCase
                 'channel' => 'chrome-beta',
                 'min_node_version' => '22.0.0',
                 'downloads_dir' => '/tmp/dl',
-                'videos_dir' => '/tmp/vid',
+                'record_video' => ['dir' => '/tmp/vid'],
                 'tracing' => ['enabled' => true, 'dir' => '/tmp/tr', 'screenshots' => true, 'snapshots' => true],
                 'proxy' => ['server' => 'http://proxy.local:8080', 'username' => 'u', 'password' => 'p', 'bypass' => 'localhost'],
             ]]],
@@ -206,7 +301,7 @@ final class ConfigurationTest extends TestCase
         $this->assertSame('chrome-beta', $browser['channel']);
         $this->assertSame('22.0.0', $browser['min_node_version']);
         $this->assertSame('/tmp/dl', $browser['downloads_dir']);
-        $this->assertSame('/tmp/vid', $browser['videos_dir']);
+        $this->assertSame(['dir' => '/tmp/vid'], $browser['record_video']);
         $this->assertTrue($browser['tracing']['enabled']);
         $this->assertSame('/tmp/tr', $browser['tracing']['dir']);
         $this->assertSame('http://proxy.local:8080', $browser['proxy']['server']);

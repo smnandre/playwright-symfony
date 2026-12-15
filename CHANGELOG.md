@@ -11,6 +11,7 @@ Before 1.0, breaking changes are released in minor versions.
 
 - In the `test` environment, `RequestJournal` adds an `X-Playwright-Symfony-Request` header to each recorded main response, including in `WebTestCase`. `PlaywrightTestCase` now supports `replaceService()`.
 - Retrieve browser contexts directly from the container with `playwright.browser` or `playwright.browser.<name>`.
+- Share launch and context options with `playwright.defaults` and override them per browser. The browser service and isolated test clients support `locale`, `timezone_id`, `viewport`, `extra_http_headers` and `record_video` (#79).
 - Add auto-waiting `$this->expect()` assertions to `PlaywrightTestCase`, with PHPUnit assertion counting and tracing.
 - Reuse the same browser for every test class of a PHP process in `PlaywrightTestCase`, and reset the contexts after each test. The browser stops on PHP shutdown. Disable with `PLAYWRIGHT_REUSE_BROWSER=false` to get one browser per test class (#68).
 - Relaunch a browser that crashed: `BrowserRegistry::createSession()` starts a new browser once when the current one fails to open a context while no session is open (#68).
@@ -20,11 +21,15 @@ Before 1.0, breaking changes are released in minor versions.
 
 ### Changed
 
-- Require Playwright PHP 1.6 or newer.
+- Require Playwright PHP 1.7 or newer for shared browser context options.
 - `assertSelectorVisible()` and `assertSelectorHidden()` now retry until the locator reaches the expected state.
 - Symfony selector, text, count, title, input, checkbox and form assertions now retry against the browser document for up to 5 seconds, configurable through `getDomAssertionTimeout()`.
 - `getCookieJar()` now returns a jar backed by the browser context, so it reads the cookies the browser actually holds and writing to it reaches the browser. The internal `CookieJarSync`, which copied cookies into a separate jar at a few fixed points, is gone (#52).
 - **BC break:** a `CookieJar` passed to `PlaywrightClient` now seeds the browser context. `getCookieJar()` returns the live jar, and further changes to the supplied jar do not affect the client (#52).
+
+### Deprecated
+
+- Replace `videos_dir` with `record_video.dir` or `videosDir($dir)` with `recordVideo()->dir($dir)` in the PHP configuration builder. The old option still works and emits a deprecation notice (#79).
 
 ### Fixed
 

@@ -69,7 +69,65 @@ See [Remote browser](remote-browser.md) for a container example using `ws_endpoi
 
 **Type**: `string|null` | **Default**: `null`
 
-Name of a `browsers` entry that `PlaywrightTestCase` launches, with the environment variables below on top; when `null`, the test case reads the environment variables only. With it, a failed test keeps a screenshot in that entry's `screenshot_dir` and, when `tracing.enabled`, its trace in `tracing.dir` (or the screenshot directory); a passing test keeps neither, and `videos_dir` records every test.
+Selects the named browser that `PlaywrightTestCase` uses. Environment variables
+override its settings. Leave this option unset to use environment variables alone.
+
+```yaml
+# config/packages/playwright.yaml
+when@test:
+    playwright:
+        test_browser: default
+        browsers:
+            default:
+                locale: fr-FR
+                timezone_id: Europe/Paris
+                viewport: { width: 864, height: 486 }
+                extra_http_headers: { X-Test: artifacts }
+                screenshot_dir: '%kernel.project_dir%/var/screenshots'
+                downloads_dir: '%kernel.project_dir%/var/downloads'
+                record_video:
+                    dir: '%kernel.project_dir%/var/videos'
+                    size: { width: 640, height: 360 }
+                tracing:
+                    enabled: true
+                    dir: '%kernel.project_dir%/var/traces'
+```
+
+The browser service and each isolated test client inherit the same context
+options. Each client has its own cookies and local storage. Playwright sends
+`extra_http_headers` to every origin in the context. Avoid credentials here.
+
+This example records video for every test. Only failed tests keep a screenshot
+and a trace. If you omit `tracing.dir`, traces use the screenshot directory.
+
+### `defaults`
+
+Set launch and context options shared by every browser, including the implicit
+default browser. The available keys are the same as for [a named browser](#browsers).
+Set `test_browser` explicitly to use these settings in `PlaywrightTestCase`.
+
+```yaml
+# config/packages/playwright.yaml
+when@test:
+    playwright:
+        defaults:
+            headless: true
+            locale: fr-FR
+            extra_http_headers: { X-Test: shared }
+            record_video: { dir: '%kernel.project_dir%/var/videos' }
+        browsers:
+            default: {}
+            mobile:
+                type: webkit
+                extra_http_headers: { X-Mobile: '1' }
+                record_video: false
+        test_browser: mobile
+```
+
+Both browsers use French. The mobile browser sends only `X-Mobile` as an
+extra header and skips video recording. Each browser option replaces the
+entire shared value, even when a later file changes `defaults`. Symfony still
+merges multiple declarations of the same browser across files.
 
 ### `browsers`
 
@@ -91,7 +149,11 @@ Defines named browser configurations.
 | `ws_endpoint`    | WebSocket endpoint for a remote browser, e.g. `ws://host:3000` | `null`     |
 | `screenshot_dir` | Default directory where page screenshots are saved              | `null`     |
 | `downloads_dir`  | Directory where downloads are stored                            | `null`     |
-| `videos_dir`     | Directory where context videos are recorded                     | `null`     |
+| `locale`         | Browser locale, e.g. `fr-FR`                                    | System     |
+| `timezone_id`    | Browser time zone, e.g. `Europe/Paris`                          | System     |
+| `viewport`       | Page dimensions in CSS pixels, with `width` and `height`         | Playwright |
+| `extra_http_headers` | HTTP header names and values for all requests               | `{}`       |
+| `record_video`   | Recording directory (`dir`) and optional frame `size`           | disabled   |
 | `tracing`        | Trace recording, see below                                      | disabled   |
 | `proxy`          | Proxy applied to the browser, see below                         | `null`     |
 
@@ -99,7 +161,15 @@ Defines named browser configurations.
 `snapshots` (`false`). `proxy` keys: `server` (required), `username`, `password`,
 `bypass`.
 
-These options require `playwright-php/playwright:^1.6`.
+Use `record_video.dir` for the output directory. Set `record_video.size.width`
+and `record_video.size.height` to choose a frame size independently of the
+viewport. Set `record_video: false` to disable inherited recording.
+
+`videos_dir` is deprecated. Existing configurations still work and emit
+a deprecation notice when Symfony processes the browser configuration.
+Move the directory to `record_video.dir` or replace `videosDir($dir)` with
+`recordVideo()->dir($dir)` in the generated PHP builder. Setting both keys
+in the same browser declaration is an error.
 
 ### `assets`
 

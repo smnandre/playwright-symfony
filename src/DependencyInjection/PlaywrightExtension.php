@@ -64,11 +64,27 @@ final class PlaywrightExtension extends Extension
         $container->setParameter('playwright.asset_public_roots', $assetConfig['public_roots'] ?? ['%kernel.project_dir%/public']); // @phpstan-ignore argument.type
         $container->setParameter('playwright.asset_dev_no_cache', $assetConfig['disable_cache'] ?? true); // @phpstan-ignore argument.type
 
-        $browsersConfig = $config['browsers'] ?? [];
-        \assert(is_array($browsersConfig));
-        /** @var array<string, mixed> $browsersConfig */
+        /** @var array<string, array<string, mixed>> $browsersConfig */
+        $browsersConfig = $config['browsers'];
         $defaultBrowser = $config['default_browser'] ?? 'default';
         \assert(is_string($defaultBrowser));
+        $browsersConfig[$defaultBrowser] ??= [];
+        if (is_array($config['defaults'] ?? null)) {
+            // Only explicit keys override defaults. Finalization fills omitted options
+            // and removes record_video: false, so read the keys before that step.
+            $tree = $configuration->getConfigTreeBuilder()->buildTree();
+            $explicit = [];
+            foreach ($configs as $file) {
+                /** @var array{browsers?: array<string, array<string, mixed>>} $normalized */
+                $normalized = $tree->normalize($file);
+                foreach ($normalized['browsers'] ?? [] as $name => $options) {
+                    $explicit[$name] = $options + ($explicit[$name] ?? []);
+                }
+            }
+            foreach ($browsersConfig as $name => $options) {
+                $browsersConfig[$name] = array_diff_key($config['defaults'], $explicit[$name] ?? []) + $options;
+            }
+        }
         $globalNodePath = $config['node_path'] ?? null;
         \assert(null === $globalNodePath || is_string($globalNodePath));
         $this->registerBrowsers($container, $browsersConfig, $defaultBrowser, $globalNodePath);
@@ -97,10 +113,6 @@ final class PlaywrightExtension extends Extension
      */
     private function registerBrowsers(ContainerBuilder $container, array $browsersConfig, string $defaultBrowser, ?string $globalNodePath): void
     {
-        if (!isset($browsersConfig[$defaultBrowser])) {
-            $browsersConfig[$defaultBrowser] = [];
-        }
-
         $browserServiceIds = [];
 
         foreach ($browsersConfig as $name => $cfg) {
@@ -155,6 +167,15 @@ final class PlaywrightExtension extends Extension
         $browserTypeKey = is_string($browserType) ? $browserType : 'chromium';
         $browserEnum = $browserMap[$browserTypeKey] ?? BrowserType::CHROMIUM;
 
+        $video = is_array($cfg['record_video'] ?? null) ? $cfg['record_video'] : [];
+        $contextOptions = array_filter([
+            'locale' => $cfg['locale'] ?? null,
+            'timezoneId' => $cfg['timezone_id'] ?? null,
+            'viewport' => $cfg['viewport'] ?? null,
+            'extraHTTPHeaders' => $cfg['extra_http_headers'] ?? null,
+            'recordVideo' => $video,
+        ], static fn (mixed $value): bool => null !== $value && [] !== $value);
+
         $tracing = is_array($cfg['tracing'] ?? null) ? $cfg['tracing'] : [];
         $wsEndpoint = $cfg['ws_endpoint'] ?? null;
         $wsEndpoint = is_string($wsEndpoint) && '' !== trim($wsEndpoint) ? trim($wsEndpoint) : null;
@@ -170,7 +191,8 @@ final class PlaywrightExtension extends Extension
             '$args' => $cfg['args'] ?? [],
             '$env' => $cfg['env'] ?? [],
             '$downloadsDir' => $cfg['downloads_dir'] ?? null,
-            '$videosDir' => $cfg['videos_dir'] ?? null,
+            '$contextOptions' => $contextOptions,
+            '$videosDir' => $video['dir'] ?? null,
             '$screenshotDir' => $cfg['screenshot_dir'] ?? null,
             '$tracingEnabled' => $tracing['enabled'] ?? false,
             '$traceDir' => $tracing['dir'] ?? null,

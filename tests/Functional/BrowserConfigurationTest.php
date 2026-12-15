@@ -14,6 +14,8 @@ declare(strict_types=1);
 
 namespace Playwright\Symfony\Tests\Functional;
 
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
+use Playwright\Browser\BrowserContextInterface;
 use Playwright\Symfony\Client\BrowserRegistry;
 use Playwright\Symfony\Test\PlaywrightTestCase;
 use Playwright\Symfony\Tests\Fixtures\App\TestBrowserKernel;
@@ -27,6 +29,31 @@ final class BrowserConfigurationTest extends PlaywrightTestCase
     protected static function createKernel(array $options = []): KernelInterface
     {
         return new TestBrowserKernel('test', false);
+    }
+
+    #[RunInSeparateProcess]
+    public function testConfiguredContextOptionsReachTheServiceAndIsolatedClients(): void
+    {
+        $first = $this->visit('/hello');
+        self::assertSame('context', $this->getLastRequest()->headers->get('X-Test'));
+        self::assertNull($this->getLastRequest()->headers->get('X-Shared'));
+        self::assertStringStartsWith('fr-FR', $this->getLastRequest()->headers->get('Accept-Language'));
+        $first->evaluate('() => localStorage.setItem("shared", "no")');
+
+        $second = self::createPlaywrightClient()->visit('/hello');
+        self::assertNull($second->evaluate('() => localStorage.getItem("shared")'));
+
+        $context = self::getContainer()->get(BrowserContextInterface::class);
+        try {
+            self::assertSame($context, $context->browser()->context());
+            foreach ([$first, $second, $context->newPage()] as $page) {
+                self::assertSame(['fr-FR', 'Asia/Tokyo', 930, 540], $page->evaluate(
+                    '() => [navigator.language, Intl.DateTimeFormat().resolvedOptions().timeZone, innerWidth, innerHeight]'
+                ));
+            }
+        } finally {
+            $context->close();
+        }
     }
 
     public function testConfiguredLaunchArgumentsReachTheBrowser(): void

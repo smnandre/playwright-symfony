@@ -104,6 +104,7 @@ class BrowserRegistry implements BrowserSessionInterface
         return $this->browserType === $other->browserType
             && $this->headless === $other->headless
             && $this->launchOptions === $other->launchOptions
+            && $this->config->contextOptions === $other->config->contextOptions
             && $this->config->toArray() === $other->config->toArray();
     }
 
@@ -295,6 +296,7 @@ class BrowserRegistry implements BrowserSessionInterface
             env: $base->env,
             downloadsDir: $base->downloadsDir,
             videosDir: $base->videosDir,
+            contextOptions: $base->contextOptions,
             screenshotDir: $base->screenshotDir,
             proxy: $base->proxy,
             logger: $base->logger,

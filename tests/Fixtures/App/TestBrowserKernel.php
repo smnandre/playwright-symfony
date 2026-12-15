@@ -27,6 +27,16 @@ final class TestBrowserKernel extends BrowserConfigKernel
 
         $container->extension('playwright', [
             'test_browser' => 'default',
+            'defaults' => [
+                'locale' => 'fr-FR',
+                'timezone_id' => 'Europe/Paris',
+                'viewport' => ['width' => 930, 'height' => 540],
+                'extra_http_headers' => ['X-Shared' => 'shared'],
+            ],
+            'browsers' => ['default' => [
+                'timezone_id' => 'Asia/Tokyo',
+                'extra_http_headers' => ['X-Test' => 'context'],
+            ]],
         ]);
     }
 }
