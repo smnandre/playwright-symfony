@@ -15,6 +15,7 @@ declare(strict_types=1);
 namespace Playwright\Symfony\Tests\DependencyInjection;
 
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Playwright\Symfony\DependencyInjection\Configuration;
 use Symfony\Component\Config\Definition\BaseNode;
@@ -59,6 +60,47 @@ final class ConfigurationTest extends TestCase
             } catch (InvalidConfigurationException $e) {
                 self::assertStringContainsString('playwright.browsers.default', $e->getMessage());
             }
+        }
+    }
+
+    #[DataProvider('nonStringBrowserOptions')]
+    public function testRejectsNonStringBrowserOptions(string $path, array $options): void
+    {
+        $this->expectException(InvalidConfigurationException::class);
+        $this->expectExceptionMessage('Expected a string for "'.$path.'".');
+        $this->processor->processConfiguration($this->configuration, [
+            ['browsers' => ['default' => $options]],
+        ]);
+    }
+
+    public static function nonStringBrowserOptions(): iterable
+    {
+        yield ['locale', ['locale' => 7]];
+        yield ['timezone_id', ['timezone_id' => 1]];
+        yield ['record_video.dir', ['record_video' => ['dir' => true]]];
+        yield ['extra_http_headers.X-Mobile', ['extra_http_headers' => ['X-Mobile' => 1]]];
+        yield ['extra_http_headers.X-Mobile', ['extra_http_headers' => ['X-Mobile' => null]]];
+    }
+
+    public function testStringOptionsPreserveZeroAndEnvironmentPlaceholders(): void
+    {
+        $options = [
+            'locale' => 'env_LOCALE',
+            'timezone_id' => 'env_TIMEZONE',
+            'record_video' => ['dir' => 'env_VIDEOS_DIR'],
+            'extra_http_headers' => ['X-Mobile' => '0', 'X-Test' => 'env_HEADER'],
+        ];
+        try {
+            foreach (['env_LOCALE', 'env_TIMEZONE', 'env_VIDEOS_DIR', 'env_HEADER'] as $placeholder) {
+                BaseNode::setPlaceholder($placeholder, ['string' => '']);
+            }
+            $config = $this->processor->processConfiguration($this->configuration, [['defaults' => $options]]);
+        } finally {
+            BaseNode::resetPlaceholders();
+        }
+
+        foreach ($options as $name => $value) {
+            self::assertSame($value, $config['defaults'][$name]);
         }
     }
 

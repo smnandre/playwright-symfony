@@ -122,9 +122,29 @@ final class Configuration implements ConfigurationInterface
                     return $browser;
                 })
             ->end()
-            // Symfony skips scalar validation for env placeholders. Remove the alias after its deprecation fires.
+            // A scalar node combining cannotBeEmpty() and a custom validator
+            // rejects env placeholders. Check the strings on the parent instead.
             ->validate()
-                ->always(static fn (array $browser): array => array_diff_key($browser, ['videos_dir' => true]))
+                ->always(static function (array $browser): array {
+                    $strings = array_intersect_key($browser, ['locale' => true, 'timezone_id' => true]);
+                    if (is_array($browser['record_video'] ?? null)) {
+                        $strings['record_video.dir'] = $browser['record_video']['dir'];
+                    }
+                    if (is_array($browser['extra_http_headers'] ?? null)) {
+                        foreach ($browser['extra_http_headers'] as $name => $value) {
+                            $strings['extra_http_headers.'.$name] = $value;
+                        }
+                    }
+                    foreach ($strings as $key => $value) {
+                        if (!is_string($value)) {
+                            throw new \InvalidArgumentException(sprintf('Expected a string for "%s". Quote numeric and boolean values in YAML.', $key));
+                        }
+                    }
+
+                    unset($browser['videos_dir']);
+
+                    return $browser;
+                })
             ->end()
             ->children()
                 ->enumNode('type')->values(['chromium', 'firefox', 'webkit'])->defaultValue('chromium')->info('Browser engine type')->end()

@@ -97,6 +97,10 @@ The browser service and each isolated test client inherit the same context
 options. Each client has its own cookies and local storage. Playwright sends
 `extra_http_headers` to every origin in the context. Avoid credentials here.
 
+Use strings for `locale`, `timezone_id`, `record_video.dir` and each header
+value. In YAML, quote numeric or boolean header values, as in
+`extra_http_headers: { X-Mobile: '0' }`.
+
 This example records video for every test. Only failed tests keep a screenshot
 and a trace. If you omit `tracing.dir`, traces use the screenshot directory.
 
